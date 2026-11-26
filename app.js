@@ -67,7 +67,27 @@ function drawCards(){
 function fitText(ctx,text,x,y,max){if(!text)return;let size=38;ctx.font=`bold ${size}px Arabic`;while(ctx.measureText(text).width>max&&size>17){size--;ctx.font=`bold ${size}px Arabic`}ctx.fillText(text,x,y)}
 function roundRect(ctx,x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r)}
 [frontImg,backImg].forEach(i=>i.onload=drawCards);['sid','name','faculty','year'].forEach(id=>$(id).oninput=drawCards);
-$('printBtn').onclick=()=>{let s=formData();if(!s.student_id||!s.name){toast('أدخل الرقم الجامعي والاسم أولاً');return}drawCards();window.print()};
+// CR80 القياسي: 85.6 × 54 مم (مقاس بطاقة Entrust Sigma DSE). القوالب أطول قليلاً (نسبة 1.537 مقابل 1.585)
+// لذلك يُقصّ هامش علوي وسفلي متساوٍ من القالب دون أي تمديد، فتبقى الأبعاد والصورة والـ QR بنسبتها الحقيقية.
+const CARD_MM={w:85.6,h:54};
+function exactFace(src){
+  const ratio=CARD_MM.w/CARD_MM.h,w=src.width,h=Math.round(w/ratio),sy=Math.max(0,Math.round((src.height-h)/2));
+  const c=document.createElement('canvas');c.width=w;c.height=h;
+  const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,w,h);x.drawImage(src,0,sy,w,h,0,0,w,h);
+  return c.toDataURL('image/png');
+}
+$('printBtn').onclick=async()=>{
+  let s=formData();if(!s.student_id||!s.name){toast('أدخل الرقم الجامعي والاسم أولاً');return}
+  if(photoImg&&!photoImg.complete)await new Promise(r=>{photoImg.onload=r;photoImg.onerror=r});
+  drawCards();
+  const area=$('printArea');area.innerHTML='';
+  for(const id of ['frontCanvas','backCanvas']){
+    const im=new Image();im.className='print-face';im.style.width=CARD_MM.w+'mm';im.style.height=CARD_MM.h+'mm';
+    im.src=exactFace($(id));try{await im.decode()}catch{}area.append(im);
+  }
+  window.print();
+};
+window.addEventListener('afterprint',()=>{$('printArea').innerHTML=''});
 $('exportBtn').onclick=()=>download('university_students_backup.json',JSON.stringify(students,null,2),'application/json');$('sampleBtn').onclick=()=>download('students_template.csv','student_id,name,faculty,year\n2026001,اسم الطالب,كلية الهندسة,2026/2027\n','text/csv;charset=utf-8');
 function download(name,data,type){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type}));a.download=name;a.click();URL.revokeObjectURL(a.href)}
 $('jsonFile').onchange=e=>{let file=e.target.files[0];if(!file)return;let r=new FileReader();r.onload=()=>{try{let arr=JSON.parse(r.result);if(!Array.isArray(arr))throw 0;students=arr;persist();toast('تمت استعادة النسخة الاحتياطية')}catch{toast('ملف النسخة الاحتياطية غير صالح')}};r.readAsText(file);e.target.value=''};
