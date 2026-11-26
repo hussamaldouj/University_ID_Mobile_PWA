@@ -1,5 +1,5 @@
 if(!CanvasRenderingContext2D.prototype.roundRect)CanvasRenderingContext2D.prototype.roundRect=function(x,y,w,h,r){r=Math.min(r||0,w/2,h/2);this.moveTo(x+r,y);this.arcTo(x+w,y,x+w,y+h,r);this.arcTo(x+w,y+h,x,y+h,r);this.arcTo(x,y+h,x,y,r);this.arcTo(x,y,x+w,y,r);this.closePath()};
-const $=id=>document.getElementById(id);const DBKEY='university_id_mobile_students_v1';let students=load(),photoData='',photoImg=null,deferredPrompt=null;const frontImg=new Image(),backImg=new Image();frontImg.src='assets/front_template.png';backImg.src='assets/back_template.png';
+const $=id=>document.getElementById(id);const DBKEY='university_id_mobile_students_v1';let students=load(),photoData='',photoImg=null,deferredPrompt=null;const frontImg=new Image(),backImg=new Image();const stampImg=new Image();stampImg.src='assets/stamp.png';stampImg.onload=()=>drawCards();frontImg.src='assets/front_template.png';backImg.src='assets/back_template.png';
 function load(){try{return JSON.parse(localStorage.getItem(DBKEY)||'[]')}catch{return []}}function persist(){try{localStorage.setItem(DBKEY,JSON.stringify(students))}catch{toast('مساحة التخزين ممتلئة، نزّل نسخة احتياطية واحذف سجلات قديمة')}renderList();stats()}
 function toast(s){$('toast').textContent=s;$('toast').classList.add('show');setTimeout(()=>$('toast').classList.remove('show'),2300)}
 function stats(){$('total').textContent=students.length;$('ready').textContent=students.filter(x=>x.name&&x.student_id).length}
@@ -59,6 +59,7 @@ function drawCards(){
   // صورة الطالب: تملأ كامل إطار الصورة (الإطار في القالب 40..280 × 166..485)
   if(photoImg&&photoImg.complete&&photoImg.naturalWidth){
     drawCover(f,photoImg,41,167,238,317,26,s.photoZoom,s.photoX,s.photoY);
+    if(stampImg.complete&&stampImg.naturalWidth){f.save();roundRect(f,41,167,238,317,26);f.clip();f.globalCompositeOperation='darken';f.drawImage(stampImg,106,429);f.restore()}
     f.strokeStyle='#9f7c1d';f.lineWidth=5;roundRect(f,41,167,238,317,26);f.stroke();
   }
   // الوجه الخلفي: رمز QR للرقم الجامعي داخل الإطار الأبيض (41..252 × 402..611)
@@ -70,10 +71,19 @@ function roundRect(ctx,x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r)}
 // CR80 القياسي: 85.6 × 54 مم (مقاس بطاقة Entrust Sigma DSE). القوالب أطول قليلاً (نسبة 1.537 مقابل 1.585)
 // لذلك يُقصّ هامش علوي وسفلي متساوٍ من القالب دون أي تمديد، فتبقى الأبعاد والصورة والـ QR بنسبتها الحقيقية.
 const CARD_MM={w:85.6,h:54};
+const CALKEY='university_id_print_calibration_v1',CAL_DEFAULT={x:3.2,y:0,s:100};
+function loadCal(){try{return Object.assign({},CAL_DEFAULT,JSON.parse(localStorage.getItem(CALKEY)||'{}'))}catch{return {...CAL_DEFAULT}}}
+function readCal(){const n=(id,d)=>{const v=parseFloat($(id).value);return isFinite(v)?v:d};return {x:n('calX',CAL_DEFAULT.x),y:n('calY',CAL_DEFAULT.y),s:n('calS',100)}}
+function showCal(c){$('calX').value=c.x;$('calY').value=c.y;$('calS').value=c.s}
+function saveCal(){try{localStorage.setItem(CALKEY,JSON.stringify(readCal()))}catch{}}
+showCal(loadCal());['calX','calY','calS'].forEach(id=>$(id).oninput=saveCal);
+$('calReset').onclick=()=>{showCal(CAL_DEFAULT);saveCal();toast('أُعيدت المعايرة للقيم الافتراضية')};
 function exactFace(src){
-  const ratio=CARD_MM.w/CARD_MM.h,w=src.width,h=Math.round(w/ratio),sy=Math.max(0,Math.round((src.height-h)/2));
+  // قص/تعبئة إلى نسبة CR80 بالضبط مع إزاحة (مم) وتحجيم من المعايرة؛ الفراغ الناتج أبيض مثل خلفية القالب
+  const c0=readCal(),ratio=CARD_MM.w/CARD_MM.h,w=src.width,h=Math.round(w/ratio),pxmm=w/CARD_MM.w;
   const c=document.createElement('canvas');c.width=w;c.height=h;
-  const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,w,h);x.drawImage(src,0,sy,w,h,0,0,w,h);
+  const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,w,h);
+  x.save();x.translate(w/2+c0.x*pxmm,h/2+c0.y*pxmm);x.scale(c0.s/100,c0.s/100);x.drawImage(src,-src.width/2,-src.height/2);x.restore();
   return c.toDataURL('image/png');
 }
 $('printBtn').onclick=async()=>{
