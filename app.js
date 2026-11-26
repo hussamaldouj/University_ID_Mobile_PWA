@@ -1,6 +1,10 @@
 if(!CanvasRenderingContext2D.prototype.roundRect)CanvasRenderingContext2D.prototype.roundRect=function(x,y,w,h,r){r=Math.min(r||0,w/2,h/2);this.moveTo(x+r,y);this.arcTo(x+w,y,x+w,y+h,r);this.arcTo(x+w,y+h,x,y+h,r);this.arcTo(x,y+h,x,y,r);this.arcTo(x,y,x+w,y,r);this.closePath()};
-const $=id=>document.getElementById(id);const DBKEY='university_id_mobile_students_v1';let students=load(),photoData='',photoImg=null,deferredPrompt=null;const frontImg=new Image(),backImg=new Image();const stampImg=new Image();stampImg.src='assets/stamp.png';stampImg.onload=()=>drawCards();frontImg.src='assets/front_template.png';backImg.src='assets/back_template.png';
-function load(){try{return JSON.parse(localStorage.getItem(DBKEY)||'[]')}catch{return []}}function persist(){try{localStorage.setItem(DBKEY,JSON.stringify(students))}catch{toast('مساحة التخزين ممتلئة، نزّل نسخة احتياطية واحذف سجلات قديمة')}renderList();stats()}
+const $=id=>document.getElementById(id);const DBKEY='university_id_mobile_students_v1';let students=load(),photoData='',photoImg=null,deferredPrompt=null;const frontImg=new Image(),backImg=new Image();const stampImg=new Image();stampImg.src='assets/stamp.png';stampImg.onload=()=>{buildStamp();drawCards()};frontImg.src='assets/front_template.png';backImg.src='assets/back_template.png';
+function load(){try{return JSON.parse(localStorage.getItem(DBKEY)||'[]')}catch{return []}}const IDB={db:null,open(){return new Promise((ok,no)=>{if(this.db)return ok(this.db);if(!window.indexedDB)return no(new Error('no idb'));const r=indexedDB.open('university_id_mobile',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>{this.db=r.result;ok(r.result)};r.onerror=()=>no(r.error)})},
+async get(k){const db=await this.open();return new Promise((ok,no)=>{const q=db.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)})},
+async set(k,v){const db=await this.open();return new Promise((ok,no)=>{const t=db.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=ok;t.onerror=()=>no(t.error);t.onabort=()=>no(t.error)})}};
+function persist(){IDB.set('students',students).catch(()=>{try{localStorage.setItem(DBKEY,JSON.stringify(students))}catch{toast('تعذر الحفظ: المساحة ممتلئة. نزّل نسخة احتياطية.')}});renderList();stats()}
+(async()=>{try{let d=await IDB.get('students');if(!Array.isArray(d)||!d.length){const old=load();if(old.length){d=old;await IDB.set('students',d)}}if(Array.isArray(d)){students=d;renderList();stats()}}catch{}})();
 function toast(s){$('toast').textContent=s;$('toast').classList.add('show');setTimeout(()=>$('toast').classList.remove('show'),2300)}
 function stats(){$('total').textContent=students.length;$('ready').textContent=students.filter(x=>x.name&&x.student_id).length}
 function tab(name){document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x.dataset.tab===name));document.querySelectorAll('.panel').forEach(x=>x.classList.toggle('active',x.id===name))}
@@ -17,10 +21,10 @@ async function prepPhoto(file){
   let src;
   try{src=await createImageBitmap(file,{imageOrientation:'from-image'})}
   catch{src=await new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=URL.createObjectURL(file)})}
-  const w=src.width||src.naturalWidth,h=src.height||src.naturalHeight,k=Math.min(1,1100/Math.max(w,h));
+  const w=src.width||src.naturalWidth,h=src.height||src.naturalHeight,k=Math.min(1,800/Math.max(w,h));
   const c=document.createElement('canvas');c.width=Math.round(w*k);c.height=Math.round(h*k);
   const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(src,0,0,c.width,c.height);
-  return c.toDataURL('image/jpeg',.9);
+  return c.toDataURL('image/jpeg',.88);
 }
 $('photo').onchange=async e=>{let f=e.target.files[0];if(!f)return;try{setPhoto(await prepPhoto(f));resetAdjust();drawCards()}catch{toast('تعذر قراءة الصورة')}};
 ['pZoom','pX','pY'].forEach(id=>$(id).oninput=drawCards);
@@ -47,6 +51,8 @@ function drawCover(ctx,img,x,y,w,h,r=0,zoom=1,px=.5,py=.3){
   const sx=(iw-sw)*px,sy=(ih-sh)*py;
   ctx.drawImage(img,sx,sy,sw,sh,x,y,w,h);ctx.restore();
 }
+let stampBoost=null;
+function buildStamp(){if(!stampImg.naturalWidth)return;const c=document.createElement('canvas');c.width=stampImg.naturalWidth;c.height=stampImg.naturalHeight;const x=c.getContext('2d');x.drawImage(stampImg,0,0);const d=x.getImageData(0,0,c.width,c.height);for(let i=3;i<d.data.length;i+=4)d.data[i]=Math.min(255,d.data[i]*2.26);x.putImageData(d,0,0);stampBoost=c}
 function drawCards(){
   if(!frontImg.complete||!backImg.complete||!frontImg.naturalWidth||!backImg.naturalWidth)return;
   const s=formData(),fc=$('frontCanvas'),bc=$('backCanvas'),f=fc.getContext('2d'),b=bc.getContext('2d');
@@ -59,7 +65,7 @@ function drawCards(){
   // صورة الطالب: تملأ كامل إطار الصورة (الإطار في القالب 40..280 × 166..485)
   if(photoImg&&photoImg.complete&&photoImg.naturalWidth){
     drawCover(f,photoImg,41,167,238,317,26,s.photoZoom,s.photoX,s.photoY);
-    if(stampImg.complete&&stampImg.naturalWidth){f.save();roundRect(f,41,167,238,317,26);f.clip();f.globalCompositeOperation='darken';f.drawImage(stampImg,106,429);f.restore()}
+    if(stampBoost){f.save();roundRect(f,41,167,238,317,26);f.clip();f.drawImage(stampBoost,106,429);f.restore()}
     f.strokeStyle='#9f7c1d';f.lineWidth=5;roundRect(f,41,167,238,317,26);f.stroke();
   }
   // الوجه الخلفي: رمز QR للرقم الجامعي داخل الإطار الأبيض (41..252 × 402..611)
@@ -102,6 +108,25 @@ $('exportBtn').onclick=()=>download('university_students_backup.json',JSON.strin
 function download(name,data,type){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type}));a.download=name;a.click();URL.revokeObjectURL(a.href)}
 $('jsonFile').onchange=e=>{let file=e.target.files[0];if(!file)return;let r=new FileReader();r.onload=()=>{try{let arr=JSON.parse(r.result);if(!Array.isArray(arr))throw 0;students=arr;persist();toast('تمت استعادة النسخة الاحتياطية')}catch{toast('ملف النسخة الاحتياطية غير صالح')}};r.readAsText(file);e.target.value=''};
 $('csvFile').onchange=e=>{let file=e.target.files[0];if(!file)return;let r=new FileReader();r.onload=()=>{let lines=r.result.replace(/^\uFEFF/,'').split(/\r?\n/).filter(Boolean),head=csvLine(lines.shift()).map(x=>x.trim().toLowerCase()),count=0;for(let line of lines){let v=csvLine(line),o={};head.forEach((h,i)=>o[h]=v[i]||'');let sid=o.student_id||o['الرقم الجامعي'],name=o.name||o['اسم الطالب'];if(!sid||!name)continue;let s={id:crypto.randomUUID(),student_id:sid,name,faculty:o.faculty||o['الكلية']||'',year:o.year||o['العام الدراسي']||'',photo:''};let ix=students.findIndex(x=>x.student_id===sid);if(ix>=0){s.id=students[ix].id;students[ix]=s}else students.push(s);count++}persist();toast(`تم استيراد ${count} سجل`) };r.readAsText(file,'utf-8');e.target.value=''};
+$('xlsxFile').onchange=async e=>{
+  const file=e.target.files[0];e.target.value='';if(!file)return;const st=$('importStatus');
+  try{
+    st.textContent='جارٍ قراءة الملف…';
+    const rows=await parseStudentsXlsx(file);let photos=0,failed=0,i=0;
+    for(const r of rows){
+      i++;let photo='';
+      if(r.image){try{photo=await prepPhoto(r.image)}catch{failed++}}
+      const ix=students.findIndex(x=>x.student_id===r.student_id),old=ix>=0?students[ix]:null;
+      const s={id:old?old.id:crypto.randomUUID(),student_id:r.student_id,name:r.name,faculty:r.faculty||(old&&old.faculty)||'',year:r.year||(old&&old.year)||'',
+        photo:photo||(old&&old.photo)||'',photoZoom:photo?1:(old&&old.photoZoom)||1,photoX:photo?.5:(old&&old.photoX)??.5,photoY:photo?.3:(old&&old.photoY)??.3};
+      if(photo)photos++;if(ix>=0)students[ix]=s;else students.push(s);
+      if(i%4===0){st.textContent=`جارٍ المعالجة ${i} / ${rows.length}…`;await new Promise(r=>setTimeout(r))}
+    }
+    persist();
+    st.textContent=`تم استيراد ${rows.length} طالب، منهم ${photos} بصورة${failed?` (تعذرت قراءة ${failed} صورة)`:''}.`+(rows.length&&!photos?' لم أجد صوراً في الملف.':'');
+    toast(`تم استيراد ${rows.length} طالب`);
+  }catch(err){st.textContent='تعذر الاستيراد: '+((err&&err.message)||'ملف غير صالح')}
+};
 function csvLine(line){let out=[],cur='',q=false;for(let i=0;i<line.length;i++){let c=line[i];if(c==='"'&&line[i+1]==='"'&&q){cur+='"';i++}else if(c==='"')q=!q;else if(c===','&&!q){out.push(cur);cur=''}else cur+=c}out.push(cur);return out}
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredPrompt=e;$('installBtn').hidden=false});$('installBtn').onclick=async()=>{if(!deferredPrompt)return;deferredPrompt.prompt();await deferredPrompt.userChoice;deferredPrompt=null;$('installBtn').hidden=true};
 if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));renderList();stats();drawCards();if(document.fonts&&document.fonts.ready)document.fonts.ready.then(drawCards);
