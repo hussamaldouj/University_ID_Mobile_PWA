@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#123923"><meta name="description" content="نظام إدارة وإصدار البطاقات الجامعية">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<title>University ID Mobile</title><link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div class="brand"><div class="logo">ID</div><div><b>نظام البطاقات الجامعية</b><small>University ID Mobile · Entrust Sigma</small></div></div><button id="installBtn" class="outline" hidden>تثبيت التطبيق</button></header>
+<main>
+<section class="stats"><div><small>إجمالي الطلاب</small><strong id="total">0</strong></div><div><small>بطاقات جاهزة</small><strong id="ready">0</strong></div><div><small>قاعدة محلية</small><strong>على الجهاز</strong></div></section>
+<nav><button class="tab active" data-tab="students">الطلاب</button><button class="tab" data-tab="card">إصدار بطاقة</button><button class="tab" data-tab="settings">النسخ الاحتياطي</button></nav>
+<section id="students" class="panel active"><div class="section-head"><h2>إدارة الطلاب</h2><button id="newBtn">+ طالب جديد</button></div><input id="search" class="search" placeholder="ابحث بالاسم أو الرقم الجامعي أو الكلية…"><div id="studentList" class="student-list"></div><div class="empty" id="empty">لا توجد سجلات بعد. أضف طالباً للبدء.</div></section>
+<section id="card" class="panel"><h2>بيانات وإصدار البطاقة</h2><form id="studentForm"><input type="hidden" id="recordId"><div class="fields"><label>الرقم الجامعي *<input id="sid" required autocomplete="off"></label><label>اسم الطالب *<input id="name" required></label><label>الكلية<input id="faculty"></label><label>العام الدراسي<input id="year" placeholder="2026 / 2027"></label></div><label class="photo-pick">صورة الطالب<input id="photo" type="file" accept="image/*" capture="environment"></label><div class="actions"><button type="submit">حفظ بيانات الطالب</button><button type="button" class="outline" id="clearBtn">مسح الحقول</button></div></form>
+<div class="preview-title"><h3>معاينة البطاقة</h3><span>CR80 · أفقي</span></div><div class="previews"><div><canvas id="frontCanvas" width="1039" height="676"></canvas><small>الوجه الأمامي</small></div><div><canvas id="backCanvas" width="1042" height="678"></canvas><small>الوجه الخلفي</small></div></div><button id="printBtn" class="print">تجهيز وطباعة الوجهين</button><p class="hint">يفتح أمر الطباعة في الهاتف. اختر حفظ PDF أو خدمة الطباعة المتاحة. للطباعة على Entrust Sigma، انقل ملف PDF إلى كمبيوتر متصل بالطابعة إذا لم تظهر الطابعة في الهاتف.</p></section>
+<section id="settings" class="panel"><h2>النسخ الاحتياطي والاستيراد</h2><p>بيانات الطلاب محفوظة محلياً على هذا الجهاز فقط.</p><div class="stack"><button id="exportBtn">تنزيل نسخة احتياطية</button><label class="file-button">استيراد ملف CSV<input id="csvFile" type="file" accept=".csv,text/csv"></label><label class="file-button">استعادة نسخة JSON<input id="jsonFile" type="file" accept=".json,application/json"></label><button id="sampleBtn" class="outline">تنزيل نموذج Excel/CSV</button></div><div class="notice">لا تُرفع صور الطلاب أو بياناتهم إلى أي خادم. احتفظ بنسخة احتياطية دورية، ولا تشارك ملفات البيانات إلا مع المخولين.</div><p class="version">الإصدار 1.0 · يعمل دون إنترنت بعد التثبيت والفتح الأول.</p></section>
+</main>
+<div id="toast" role="status"></div>
+<script src="app.js"></script>
+</body></html>
