@@ -26,7 +26,35 @@ async function prepPhoto(file){
   const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(src,0,0,c.width,c.height);
   return c.toDataURL('image/jpeg',.88);
 }
-$('photo').onchange=async e=>{let f=e.target.files[0];if(!f)return;try{setPhoto(await prepPhoto(f));resetAdjust();drawCards()}catch{toast('تعذر قراءة الصورة')}};
+async function usePhotoFile(f){if(!f)return;try{setPhoto(await prepPhoto(f));resetAdjust();drawCards()}catch{toast('تعذر قراءة الصورة')}}
+$('photo').onchange=e=>usePhotoFile(e.target.files[0]);
+$('photoCapture').onchange=e=>{usePhotoFile(e.target.files[0]);e.target.value=''};
+// الكاميرا: معاينة حية بإطار 3:4 مطابق لإطار الصورة في البطاقة
+let camStream=null,camFacing='user';
+function stopCam(){if(camStream){camStream.getTracks().forEach(t=>t.stop());camStream=null}}
+function closeCam(){stopCam();$('camModal').hidden=true}
+async function startCam(){
+  stopCam();
+  try{
+    camStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:camFacing,width:{ideal:1920},height:{ideal:1440}},audio:false});
+    const v=$('camVideo');v.srcObject=camStream;await v.play();v.style.transform=camFacing==='user'?'scaleX(-1)':'none';
+  }catch(err){closeCam();toast(err&&err.name==='NotAllowedError'?'لم يُسمح باستخدام الكاميرا. فعّل الإذن من إعدادات المتصفح':'تعذر فتح الكاميرا')}
+}
+$('camBtn').onclick=()=>{
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){$('photoCapture').click();return}
+  $('camModal').hidden=false;startCam();
+};
+$('camSwitch').onclick=()=>{camFacing=camFacing==='user'?'environment':'user';startCam()};
+$('camCancel').onclick=closeCam;
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('camModal').hidden)closeCam()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&!$('camModal').hidden)closeCam()});
+$('camShot').onclick=async()=>{
+  const v=$('camVideo');if(!v.videoWidth)return;
+  const vw=v.videoWidth,vh=v.videoHeight,r=3/4;let cw,ch;if(vw/vh>r){ch=vh;cw=vh*r}else{cw=vw;ch=vw/r}
+  const c=document.createElement('canvas');c.width=Math.round(cw);c.height=Math.round(ch);
+  c.getContext('2d').drawImage(v,(vw-cw)/2,(vh-ch)/2,cw,ch,0,0,c.width,c.height);   // الالتقاط غير معكوس حتى مع الكاميرا الأمامية
+  const blob=await new Promise(ok=>c.toBlob(ok,'image/jpeg',.92));closeCam();await usePhotoFile(blob);
+};
 ['pZoom','pX','pY'].forEach(id=>$(id).oninput=drawCards);
 $('studentForm').onsubmit=e=>{e.preventDefault();let s=formData();if(!s.student_id||!s.name)return;let idx=students.findIndex(x=>x.id===s.id||x.student_id===s.student_id);if(idx>=0){s.id=students[idx].id;students[idx]=s}else students.push(s);$('recordId').value=s.id;persist();drawCards();toast('تم حفظ بيانات الطالب')};
 function editStudent(id){let s=students.find(x=>x.id===id);if(!s)return;$('recordId').value=s.id;$('sid').value=s.student_id;$('name').value=s.name;$('faculty').value=s.faculty||'';$('year').value=s.year||'';setPhoto(s.photo||'');resetAdjust(Math.round((s.photoZoom||1)*100),Math.round((s.photoX??.5)*100),Math.round((s.photoY??.3)*100));$('photo').value='';drawCards();tab('card')}
@@ -53,9 +81,10 @@ function drawCover(ctx,img,x,y,w,h,r=0,zoom=1,px=.5,py=.3){
 }
 let stampBoost=null;
 function buildStamp(){if(!stampImg.naturalWidth)return;const c=document.createElement('canvas');c.width=stampImg.naturalWidth;c.height=stampImg.naturalHeight;const x=c.getContext('2d');x.drawImage(stampImg,0,0);const d=x.getImageData(0,0,c.width,c.height);for(let i=3;i<d.data.length;i+=4)d.data[i]=Math.min(255,d.data[i]*2.26);x.putImageData(d,0,0);stampBoost=c}
-function drawCards(){
+function drawCards(){renderCard(formData(),photoImg,$('frontCanvas'),$('backCanvas'))}
+function renderCard(s,photoImg,fc,bc){
   if(!frontImg.complete||!backImg.complete||!frontImg.naturalWidth||!backImg.naturalWidth)return;
-  const s=formData(),fc=$('frontCanvas'),bc=$('backCanvas'),f=fc.getContext('2d'),b=bc.getContext('2d');
+  const f=fc.getContext('2d'),b=bc.getContext('2d');
   f.clearRect(0,0,fc.width,fc.height);b.clearRect(0,0,bc.width,bc.height);
   f.drawImage(frontImg,0,0,fc.width,fc.height);b.drawImage(backImg,0,0,bc.width,bc.height);
   const pale='#ebe2be';
@@ -84,24 +113,67 @@ function showCal(c){$('calX').value=c.x;$('calY').value=c.y;$('calS').value=c.s;
 function saveCal(){try{localStorage.setItem(CALKEY,JSON.stringify(readCal()))}catch{}}
 showCal(loadCal());['calX','calY','calS'].forEach(id=>$(id).oninput=saveCal);$('calRot').onchange=saveCal;
 $('calReset').onclick=()=>{showCal(CAL_DEFAULT);saveCal();toast('أُعيدت المعايرة للقيم الافتراضية')};
-function exactFace(src,isBack){
+function exactFace(src,isBack,fmt){
   // قص/تعبئة إلى نسبة CR80 بالضبط مع إزاحة (مم) وتحجيم من المعايرة؛ الفراغ الناتج أبيض مثل خلفية القالب
   const c0=readCal(),ratio=CARD_MM.w/CARD_MM.h,w=src.width,h=Math.round(w/ratio),pxmm=w/CARD_MM.w;
   const c=document.createElement('canvas');c.width=w;c.height=h;
   const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,w,h);
   x.save();x.translate(w/2+c0.x*pxmm,h/2+c0.y*pxmm);if(isBack&&c0.r)x.rotate(Math.PI);x.scale(c0.s/100,c0.s/100);x.drawImage(src,-src.width/2,-src.height/2);x.restore();
-  return c.toDataURL('image/png');
+  return fmt==='jpeg'?c.toDataURL('image/jpeg',.95):c.toDataURL('image/png');
 }
-$('printBtn').onclick=async()=>{
-  let s=formData();if(!s.student_id||!s.name){toast('أدخل الرقم الجامعي والاسم أولاً');return}
+const isMobile=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Mac/.test(navigator.platform));
+const b64bytes=u=>{const b=atob(u.split(',')[1]),a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a};
+function facePages(fc,bc){return [[fc,false],[bc,true]].map(([cv,isBack])=>{const u=exactFace(cv,isBack,'jpeg'),im=b64bytes(u);
+  const w=cv.width,h=Math.round(w/(CARD_MM.w/CARD_MM.h));return {jpeg:im,w,h}})}
+async function deliverPdf(blob,name,share){
+  const file=new File([blob],name,{type:'application/pdf'});
+  if(share&&navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:name});return}catch(e){if(e&&e.name==='AbortError')return}}
+  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+async function currentCardReady(){
+  let s=formData();if(!s.student_id||!s.name){toast('أدخل الرقم الجامعي والاسم أولاً');return null}
   if(photoImg&&!photoImg.complete)await new Promise(r=>{photoImg.onload=r;photoImg.onerror=r});
-  drawCards();
+  drawCards();return s;
+}
+async function exportCurrentPdf(share){
+  const s=await currentCardReady();if(!s)return;
+  const blob=buildPdfBlob(facePages($('frontCanvas'),$('backCanvas')),CARD_MM.w,CARD_MM.h);
+  await deliverPdf(blob,`ID_${s.student_id}.pdf`,share);toast('تم تجهيز ملف PDF');
+}
+$('pdfBtn').onclick=()=>exportCurrentPdf(false);
+$('pdfShareBtn').onclick=()=>exportCurrentPdf(true);
+if(!(navigator.canShare&&isMobile))$('pdfShareBtn').hidden=true;
+$('printBtn').onclick=async()=>{
+  // الطباعة المباشرة غير مدعومة في معظم متصفحات/تطبيقات الهاتف، لذا يُصدَّر PDF بدلاً منها هناك
+  if(isMobile){toast('الطباعة المباشرة غير متاحة على الهاتف، سيُجهَّز ملف PDF');return exportCurrentPdf(true)}
+  const s=await currentCardReady();if(!s)return;
   const area=$('printArea');area.innerHTML='';
   for(const id of ['frontCanvas','backCanvas']){
     const im=new Image();im.className='print-face';im.style.width=CARD_MM.w+'mm';im.style.height=CARD_MM.h+'mm';
     im.src=exactFace($(id),id==='backCanvas');try{await im.decode()}catch{}area.append(im);
   }
-  window.print();
+  try{window.print()}catch{toast('تعذرت الطباعة، استخدم تصدير PDF');}
+};
+// تصدير PDF لكل الطلاب (حتى 100 طالب في الملف الواحد لتفادي امتلاء الذاكرة)
+$('pdfAllBtn').onclick=async()=>{
+  const st=$('pdfStatus');if(!students.length){st.textContent='لا يوجد طلاب للتصدير';return}
+  const tf=document.createElement('canvas'),tb=document.createElement('canvas');tf.width=1039;tf.height=676;tb.width=1042;tb.height=678;
+  const CH=100,total=students.length,files=Math.ceil(total/CH);
+  try{
+    for(let k=0;k<files;k++){
+      const pages=[],slice=students.slice(k*CH,(k+1)*CH);
+      for(let i=0;i<slice.length;i++){
+        const s=slice[i];let ph=null;
+        if(s.photo){ph=new Image();await new Promise(r=>{ph.onload=r;ph.onerror=r;ph.src=s.photo})}
+        renderCard(s,ph,tf,tb);pages.push(...facePages(tf,tb));
+        if(i%3===0){st.textContent=`جارٍ التجهيز ${k*CH+i+1} / ${total}…`;await new Promise(r=>setTimeout(r))}
+      }
+      const blob=buildPdfBlob(pages,CARD_MM.w,CARD_MM.h);
+      await deliverPdf(blob,files>1?`ID_Cards_${k+1}_of_${files}.pdf`:'ID_Cards_all.pdf',isMobile);
+      if(k<files-1)await new Promise(r=>setTimeout(r,800));
+    }
+    st.textContent=`تم تصدير ${total} بطاقة (${files} ملف). الترتيب: أمامي ثم خلفي لكل طالب.`;
+  }catch(err){st.textContent='تعذر التصدير: '+((err&&err.message)||'خطأ غير معروف')}
 };
 window.addEventListener('afterprint',()=>{$('printArea').innerHTML=''});
 $('exportBtn').onclick=()=>download('university_students_backup.json',JSON.stringify(students,null,2),'application/json');$('sampleBtn').onclick=()=>download('students_template.csv','student_id,name,faculty,year\n2026001,اسم الطالب,كلية الهندسة,2026/2027\n','text/csv;charset=utf-8');
